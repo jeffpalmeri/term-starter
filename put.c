@@ -3,6 +3,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <time.h>
 
 /*
 4 rows x 4 columns
@@ -46,7 +47,7 @@ void jkhl(char c) {
   printf("\033[1A");
 }
 void clear() {
-  printf("\033[H\033[J");
+  printf("\033[H\033[1B\033[J");
 }
 void moveHome(Player *player) {
   printf("\033[H");
@@ -68,7 +69,7 @@ void move_row_column(Player *player, int row, int column) {
 }
 
 void match_player_pos(Player *player) {
-  printf("\033[%d;%dH", player->pos_y+1, player->pos_x+1); // row column
+  printf("\033[%d;%dH", player->pos_y+1+1, player->pos_x+1); // row column
 }
 
 void put_char_then_move_back(Player *player, int row, int column, char c) {
@@ -77,7 +78,7 @@ void put_char_then_move_back(Player *player, int row, int column, char c) {
 }
 
 void put_elsewhere_on_screen(int row, int column, char c) {
-  printf("\033[%d;%dH%c", row+1, column+1, c); // row column
+  printf("\033[%d;%dH%c", row+1+1, column+1, c); // row column
 }
 
 void drawScreen(
@@ -190,7 +191,7 @@ int main() {
   };
   printf("ws_row: %i\r\n", ws.ws_row);
   printf("ws_col: %i\r\n", ws.ws_col);
-  player.rows = ws.ws_row;
+  player.rows = ws.ws_row-1;
   player.cols = ws.ws_col;
 
   int data[player.rows][player.cols];
@@ -214,6 +215,9 @@ int main() {
   drawScreen(player.rows, player.cols, move_row_column, data, &player);
   match_player_pos(&player);
   fflush(stdout);
+
+  struct timespec start, end;
+
   for(;;) {
     // FD_ZERO(&rfd);
     // FD_SET(STDIN_FILENO, &rfd);
@@ -230,7 +234,7 @@ int main() {
     // }
     if(n == 0) break;
 
-
+    clock_gettime(CLOCK_MONOTONIC, &start);
     if(data[player.pos_y][player.pos_x] == 1) {
       data[player.pos_y][player.pos_x] = 0;
     }
@@ -238,23 +242,36 @@ int main() {
     if(c == 'q')                                     break;
     hideCursor();
     if(c == 'f')                                     clear();
+    int skip = 0;
     if(c == 'j' || c == 'k' || c == 'h' || c == 'l') {
       move(c, 1, &player);
       updateData(&player, data);
+      put_elsewhere_on_screen(player.pos_y, player.pos_x, ' ');
+      skip = 1;
     }
     // if(c == 'y') hideCursor();
     // if(c == 'z') showCursor();
     // if(c == 'u') drawScreen(player.rows, player.cols, move_row_column, data, &player);
-
     if(c == 'a') {
       data[player.pos_y][player.pos_x] = 2;
       put_char(&player, 'x');
     }
 
-    drawScreen(player.rows, player.cols, move_row_column, data, &player);
+    if(skip != 1) 
+      drawScreen(player.rows, player.cols, move_row_column, data, &player);
     // Final thing every loop before flushing: move the cursor to whatever my internal player state is
     match_player_pos(&player);
     showCursor();
+    fflush(stdout);
+
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    double elapsed_ms = (end.tv_sec - start.tv_sec) * 1000.0 +
+      (end.tv_nsec - start.tv_nsec) / 1000000.0;
+
+    printf("\033[1;1HDraw: %.3f ms\033[K", elapsed_ms);
+    match_player_pos(&player);
+    skip = 0;
     fflush(stdout);
   };
 
